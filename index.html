@@ -1,0 +1,1415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SapaCrusher — Zero-Based Budgeting & Cash Envelope Planner</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Phosphor Icons -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            forest: {
+              950: '#022c22',
+              900: '#064E3B',
+              800: '#065F46',
+              700: '#047857',
+            },
+            emerald: {
+              500: '#10B981',
+              400: '#34D399',
+            },
+            gold: {
+              500: '#F59E0B',
+              400: '#FBBF24',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Custom subtle scrollbars and print adjustments */
+    body {
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Smooth animations for progress bars and cards */
+    .progress-fill {
+      transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s ease;
+    }
+
+    .envelope-card {
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .envelope-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 24px -8px rgba(6, 78, 59, 0.08);
+    }
+
+    /* Hide number input spin buttons */
+    input[type=number]::-webkit-inner-spin-button, 
+    input[type=number]::-webkit-outer-spin-button { 
+      -webkit-appearance: none; 
+      margin: 0; 
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+
+    /* Print Styling for Clean Budget Summary Export */
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      .print-shadow-none { box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container (Replaces alert()) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+
+  <!-- Top Navigation & Command Header -->
+  <header class="sticky top-0 z-40 bg-forest-900 text-white shadow-lg border-b border-forest-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-center justify-between py-3.5 gap-3">
+        
+        <!-- Brand Identity -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center shadow-inner text-forest-950 font-extrabold text-xl">
+            <i class="ph-bold ph-shield-check text-2xl"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-extrabold tracking-tight">SapaCrusher</h1>
+              <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-forest-800 text-emerald-300 border border-emerald-700/50">
+                Zero-Based OS
+              </span>
+            </div>
+            <p class="text-xs text-emerald-200/80 hidden sm:block">Every Naira gets a clear assignment before month-end.</p>
+          </div>
+        </div>
+
+        <!-- Global Controls: Month Selector, Currency Toggle, Sample/Reset, Export -->
+        <div class="flex items-center flex-wrap gap-2 no-print">
+          <!-- Month Picker -->
+          <div class="flex items-center bg-forest-950/60 border border-forest-700 rounded-xl px-2.5 py-1.5 text-xs font-medium">
+            <i class="ph ph-calendar-blank text-emerald-400 mr-1.5 text-sm"></i>
+            <select id="month-selector" onchange="changeMonth(this.value)" class="bg-transparent text-white focus:outline-none cursor-pointer pr-1">
+              <option value="November 2026" class="text-slate-900">Nov 2026</option>
+              <option value="December 2026" class="text-slate-900">Dec 2026 (Detty Dec)</option>
+              <option value="January 2027" class="text-slate-900">Jan 2027 (72 Days)</option>
+            </select>
+          </div>
+
+          <!-- Currency Switcher -->
+          <button onclick="toggleCurrency()" id="currency-btn" title="Switch Currency Display"
+            class="flex items-center gap-1.5 bg-forest-800 hover:bg-forest-700 border border-forest-700 text-xs font-semibold px-3 py-2 rounded-xl transition">
+            <span id="currency-flag">🇳🇬</span>
+            <span id="currency-code" class="font-mono">NGN (₦)</span>
+          </button>
+
+          <!-- Actions Dropdown / Buttons -->
+          <div class="flex items-center gap-1.5">
+            <button onclick="openModal('income-modal')" 
+              class="flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-forest-950 font-bold text-xs px-3 py-2 rounded-xl shadow-sm transition">
+              <i class="ph-bold ph-plus-circle text-sm"></i>
+              <span>Income Streams</span>
+            </button>
+
+            <button onclick="exportCSV()" title="Download CSV Report"
+              class="p-2 bg-forest-800 hover:bg-forest-700 border border-forest-700 rounded-xl text-emerald-200 hover:text-white transition">
+              <i class="ph ph-download-simple text-base"></i>
+            </button>
+
+            <button onclick="window.print()" title="Print Summary"
+              class="hidden md:inline-flex p-2 bg-forest-800 hover:bg-forest-700 border border-forest-700 rounded-xl text-emerald-200 hover:text-white transition">
+              <i class="ph ph-printer text-base"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Zero-Based Hero Command Bar ("Left to Assign") -->
+    <div id="hero-status-bar" class="bg-forest-950/90 border-t border-forest-800 transition-colors duration-300">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          
+          <!-- Left: Net Income & Allocated Summary -->
+          <div class="flex flex-wrap items-center gap-4 sm:gap-6">
+            <div onclick="openModal('income-modal')" class="cursor-pointer group">
+              <span class="text-[11px] uppercase tracking-wider text-emerald-300/70 font-semibold flex items-center gap-1">
+                Monthly Net Income <i class="ph ph-pencil-simple opacity-70 group-hover:opacity-100"></i>
+              </span>
+              <div id="hero-total-income" class="font-mono text-lg sm:text-xl font-bold text-white tabular-nums">
+                ₦450,000
+              </div>
+            </div>
+
+            <div class="h-8 w-px bg-forest-800 hidden sm:block"></div>
+
+            <div>
+              <span class="text-[11px] uppercase tracking-wider text-emerald-300/70 font-semibold block">
+                Assigned to Envelopes
+              </span>
+              <div id="hero-total-allocated" class="font-mono text-lg sm:text-xl font-bold text-emerald-300 tabular-nums">
+                ₦450,000
+              </div>
+            </div>
+
+            <div class="h-8 w-px bg-forest-800 hidden sm:block"></div>
+
+            <div>
+              <span class="text-[11px] uppercase tracking-wider text-emerald-300/70 font-semibold block">
+                Actual Spent
+              </span>
+              <div id="hero-total-spent" class="font-mono text-lg sm:text-xl font-bold text-amber-300 tabular-nums">
+                ₦0
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Dynamic Zero-Based Status Pill + Auto-Balance Action -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div id="zbb-badge" class="flex items-center gap-2.5 px-4 py-2 rounded-xl border transition-all duration-300 bg-emerald-500/15 border-emerald-400/40 text-emerald-300">
+              <span id="zbb-icon" class="text-lg">🛡️</span>
+              <div>
+                <div id="zbb-amount" class="font-mono font-bold text-sm sm:text-base tabular-nums leading-tight">
+                  ₦0 Left to Assign
+                </div>
+                <div id="zbb-subtext" class="text-[11px] font-medium opacity-90">
+                  Sapa Crushed! Every Naira has a job.
+                </div>
+              </div>
+            </div>
+
+            <!-- Sweep Remainder Button (Shown when Left to Assign > 0) -->
+            <button id="sweep-btn" onclick="sweepRemainder()" 
+              class="hidden items-center gap-1.5 bg-gold-500 hover:bg-gold-400 text-forest-950 font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-md transition transform active:scale-95 no-print">
+              <i class="ph-bold ph-broom text-sm"></i>
+              <span>Sweep to Savings</span>
+            </button>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main 2-Column Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    
+    <!-- Quick Utility Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-6 no-print">
+      <div class="flex items-center gap-2 overflow-x-auto pb-1">
+        <button onclick="setFilterGroup('ALL')" id="filter-ALL" class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-bold bg-forest-900 text-white shadow-sm transition">
+          All Envelopes
+        </button>
+        <button onclick="setFilterGroup('Needs')" id="filter-Needs" class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 transition">
+          🏠 Needs
+        </button>
+        <button onclick="setFilterGroup('Wants')" id="filter-Wants" class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 transition">
+          🎉 Wants & Flex
+        </button>
+        <button onclick="setFilterGroup('Savings')" id="filter-Savings" class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 transition">
+          🚀 Savings & Japa
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button onclick="loadSampleBudget()" class="text-xs font-semibold text-slate-600 hover:text-forest-900 bg-white hover:bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+          <i class="ph ph-sparkle text-gold-500"></i> Load Sample
+        </button>
+        <button onclick="confirmClearBudget()" class="text-xs font-semibold text-rose-600 hover:bg-rose-50 bg-white border border-slate-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+          <i class="ph ph-arrow-counter-clockwise"></i> Clear All
+        </button>
+        <button onclick="openModal('new-envelope-modal')" class="text-xs font-bold text-white bg-forest-900 hover:bg-forest-800 px-3.5 py-1.5 rounded-xl shadow-sm transition flex items-center gap-1.5">
+          <i class="ph-bold ph-plus"></i> New Envelope
+        </button>
+      </div>
+    </div>
+
+    <!-- Workspace Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      
+      <!-- LEFT COLUMN (7 cols): Cash Envelopes -->
+      <div class="lg:col-span-7 space-y-6" id="envelopes-container">
+        <!-- Envelopes dynamically rendered here grouped by category -->
+      </div>
+
+      <!-- RIGHT COLUMN (5 cols): Quick Expense Logger, Analytics & Ledger -->
+      <div class="lg:col-span-5 space-y-6 lg:sticky lg:top-36">
+        
+        <!-- 1. Quick Expense Logger Card -->
+        <section class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 print-shadow-none no-print">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                <i class="ph-bold ph-receipt text-lg"></i>
+              </div>
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Log Cash Outflow</h2>
+                <p class="text-[11px] text-slate-500">Deduct spending directly from an envelope</p>
+              </div>
+            </div>
+          </div>
+
+          <form id="quick-expense-form" onsubmit="handleAddExpense(event)" class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Envelope</label>
+                <select id="expense-envelope-select" required class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                  <!-- Options populated dynamically -->
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Amount (<span class="currency-symbol">₦</span>)</label>
+                <input type="number" id="expense-amount" min="1" step="any" required placeholder="e.g. 4500"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+            </div>
+
+            <div class="flex gap-2">
+              <input type="text" id="expense-note" required placeholder="What did you pay for? (e.g. Fuel at Total, Shawarma, Bolt)"
+                class="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              <button type="submit" class="bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs px-4 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0">
+                <i class="ph-bold ph-paper-plane-right"></i> Spend
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- 2. Sapa Defense Score & 50/30/20 Cash Flow Analytics -->
+        <section class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 print-shadow-none">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-lg bg-emerald-100 text-forest-900 flex items-center justify-center">
+                <i class="ph-bold ph-chart-donut text-lg"></i>
+              </div>
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Sapa Defense Analytics</h2>
+                <p class="text-[11px] text-slate-500">Allocation split vs. 50/30/20 benchmark</p>
+              </div>
+            </div>
+            <span id="sapa-score-badge" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-800">
+              Score: 92/100
+            </span>
+          </div>
+
+          <!-- Sapa Risk Meter Bar -->
+          <div class="mb-5 p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+            <div class="flex justify-between items-center text-xs mb-1.5">
+              <span class="font-bold text-slate-700 flex items-center gap-1.5">
+                <i class="ph-fill ph-shield-star text-emerald-600"></i> Sapa Immunity Level
+              </span>
+              <span id="sapa-status-label" class="font-bold text-emerald-700">Fortified</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div id="sapa-meter-bar" class="h-full bg-gradient-to-r from-emerald-500 to-forest-800 progress-fill rounded-full" style="width: 92%"></div>
+            </div>
+            <p id="sapa-advice" class="text-[11px] text-slate-500 mt-2 leading-relaxed">
+              Strong savings rate and zero unallocated cash. You are shielded against mid-month emergencies.
+            </p>
+          </div>
+
+          <!-- Interactive SVG Donut + Category Breakdown -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+            <div class="sm:col-span-5 flex justify-center relative">
+              <svg id="allocation-donut" viewBox="0 0 120 120" class="w-32 h-32 transform -rotate-90">
+                <circle cx="60" cy="60" r="46" fill="transparent" stroke="#E2E8F0" stroke-width="14"></circle>
+                <circle id="donut-needs" cx="60" cy="60" r="46" fill="transparent" stroke="#064E3B" stroke-width="14" stroke-dasharray="0 289" stroke-linecap="butt"></circle>
+                <circle id="donut-wants" cx="60" cy="60" r="46" fill="transparent" stroke="#F59E0B" stroke-width="14" stroke-dasharray="0 289" stroke-linecap="butt"></circle>
+                <circle id="donut-savings" cx="60" cy="60" r="46" fill="transparent" stroke="#10B981" stroke-width="14" stroke-dasharray="0 289" stroke-linecap="butt"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                <span class="text-[10px] font-semibold text-slate-400 uppercase">Savings</span>
+                <span id="donut-center-pct" class="font-mono text-sm font-extrabold text-slate-900">0%</span>
+              </div>
+            </div>
+
+            <div class="sm:col-span-7 space-y-2.5 text-xs">
+              <!-- Needs Row -->
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-forest-900"></span>
+                  <span class="font-semibold text-slate-700">Needs</span>
+                  <span class="text-[10px] text-slate-400">(Target ≤50%)</span>
+                </div>
+                <div class="font-mono font-bold text-slate-900 tabular-nums">
+                  <span id="stat-needs-pct">0%</span>
+                </div>
+              </div>
+              <div class="text-[11px] font-mono text-slate-500 pl-4 -mt-1.5" id="stat-needs-amt">₦0</div>
+
+              <!-- Wants Row -->
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-gold-500"></span>
+                  <span class="font-semibold text-slate-700">Wants & Flex</span>
+                  <span class="text-[10px] text-slate-400">(Target ≤30%)</span>
+                </div>
+                <div class="font-mono font-bold text-slate-900 tabular-nums">
+                  <span id="stat-wants-pct">0%</span>
+                </div>
+              </div>
+              <div class="text-[11px] font-mono text-slate-500 pl-4 -mt-1.5" id="stat-wants-amt">₦0</div>
+
+              <!-- Savings Row -->
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                  <span class="font-semibold text-slate-700">Savings & Japa</span>
+                  <span class="text-[10px] text-slate-400">(Target ≥20%)</span>
+                </div>
+                <div class="font-mono font-bold text-emerald-700 tabular-nums">
+                  <span id="stat-savings-pct">0%</span>
+                </div>
+              </div>
+              <div class="text-[11px] font-mono text-slate-500 pl-4 -mt-1.5" id="stat-savings-amt">₦0</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Recent Activity / Transaction Ledger -->
+        <section class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 print-shadow-none">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                <i class="ph-bold ph-list-dashes text-lg"></i>
+              </div>
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Transaction Ledger</h2>
+                <p class="text-[11px] text-slate-500" id="tx-count-label">0 logged expenses</p>
+              </div>
+            </div>
+            <select id="tx-filter-select" onchange="renderTransactions()" class="text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-600 focus:outline-none no-print">
+              <option value="ALL">All Envelopes</option>
+            </select>
+          </div>
+
+          <div id="transactions-list" class="space-y-2 max-h-72 overflow-y-auto pr-1">
+            <!-- Transactions rendered dynamically -->
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= MODALS ================= -->
+
+  <!-- 1. Income Streams Modal -->
+  <div id="income-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-fade-in">
+      <div class="bg-forest-900 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base">Monthly Income Streams</h3>
+          <p class="text-xs text-emerald-200/80">Add salary, side hustles, or freelance inflows</p>
+        </div>
+        <button onclick="closeModal('income-modal')" class="text-emerald-200 hover:text-white p-1">
+          <i class="ph-bold ph-x text-lg"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div id="income-streams-list" class="space-y-2.5 max-h-60 overflow-y-auto">
+          <!-- Income streams rendered here -->
+        </div>
+
+        <form onsubmit="addIncomeStream(event)" class="pt-3 border-t border-slate-100 space-y-2.5">
+          <div class="text-xs font-bold text-slate-700">Add New Income Source</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="text" id="new-income-name" required placeholder="e.g. Tech Side Gig"
+              class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <input type="number" id="new-income-amount" min="0" step="any" required placeholder="Amount (₦)"
+              class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-400 text-forest-950 font-bold text-xs py-2.5 rounded-xl transition">
+            + Add Income Stream
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Create New Envelope Modal -->
+  <div id="new-envelope-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-forest-900 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base">Create Cash Envelope</h3>
+          <p class="text-xs text-emerald-200/80">Assign a specific job to your Naira</p>
+        </div>
+        <button onclick="closeModal('new-envelope-modal')" class="text-emerald-200 hover:text-white p-1">
+          <i class="ph-bold ph-x text-lg"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleCreateEnvelope(event)" class="p-5 space-y-4">
+        <div class="grid grid-cols-4 gap-3">
+          <div class="col-span-1">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Emoji</label>
+            <input type="text" id="env-emoji" value="💼" maxlength="4" required
+              class="w-full text-center text-xl rounded-xl border border-slate-200 bg-slate-50 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div class="col-span-3">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Envelope Name</label>
+            <input type="text" id="env-name" required placeholder="e.g. Solar / Inverter Fund"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Category Group</label>
+            <select id="env-group" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="Needs">🏠 Needs (Essentials)</option>
+              <option value="Wants">🎉 Wants & Flex</option>
+              <option value="Savings">🚀 Savings & Japa</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Allocated Budget (<span class="currency-symbol">₦</span>)</label>
+            <input type="number" id="env-allocated" min="0" step="any" required placeholder="25000"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </div>
+
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeModal('new-envelope-modal')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+            Cancel
+          </button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold bg-forest-900 hover:bg-forest-800 text-white shadow-sm">
+            Create Envelope
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Cover Overspending (Envelope-to-Envelope Transfer) Modal -->
+  <div id="cover-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-rose-700 text-white px-5 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="ph-bold ph-arrows-left-right text-xl"></i>
+          <div>
+            <h3 class="font-bold text-base">Cover Overspending</h3>
+            <p class="text-xs text-rose-100">Roll with the punches — move funds from another envelope</p>
+          </div>
+        </div>
+        <button onclick="closeModal('cover-modal')" class="text-rose-100 hover:text-white p-1">
+          <i class="ph-bold ph-x text-lg"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleCoverOverspending(event)" class="p-5 space-y-4">
+        <input type="hidden" id="cover-target-id" />
+        <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900">
+          <span class="font-bold" id="cover-target-name">Envelope</span> is overspent by 
+          <span class="font-mono font-bold" id="cover-deficit-amount">₦0</span>.
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Move money from:</label>
+          <select id="cover-source-select" required class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <!-- Populated with envelopes having positive remaining balance -->
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Amount to Transfer (<span class="currency-symbol">₦</span>)</label>
+          <input type="number" id="cover-amount" min="1" step="any" required
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeModal('cover-modal')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+            Cancel
+          </button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold bg-forest-900 hover:bg-forest-800 text-white shadow-sm">
+            Transfer & Cover
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Confirm Clear Budget Modal (Replaces confirm()) -->
+  <div id="confirm-clear-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex items-center gap-3 text-rose-600">
+        <div class="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+          <i class="ph-bold ph-warning text-xl"></i>
+        </div>
+        <div>
+          <h3 class="font-bold text-slate-900 text-base">Zero Out All Allocations?</h3>
+          <p class="text-xs text-slate-500">This resets envelope allocations & logged transactions so you can build fresh from scratch.</p>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('confirm-clear-modal')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+          Cancel
+        </button>
+        <button onclick="executeClearBudget()" class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">
+          Yes, Reset Budget
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= APPLICATION LOGIC ================= -->
+  <script>
+    /**
+     * SapaCrusher Zero-Based Budgeting Engine
+     * State is stored in NGN (₦) base units and formatted according to selected currency.
+     */
+    const STORAGE_KEY = 'sapacrusher_state_v1';
+
+    // Currency configuration (Conversion relative to NGN for display toggle)
+    const CURRENCIES = {
+      NGN: { code: 'NGN', symbol: '₦', flag: '🇳🇬', rate: 1, step: 5000 },
+      USD: { code: 'USD', symbol: '$', flag: '🇺🇸', rate: 1 / 1600, step: 10 },
+      GBP: { code: 'GBP', symbol: '£', flag: '🇬🇧', rate: 1 / 2050, step: 10 }
+    };
+    const CURRENCY_ORDER = ['NGN', 'USD', 'GBP'];
+
+    // Default realistic Nigerian fintech sample data
+    function getSampleData() {
+      return {
+        month: 'November 2026',
+        currency: 'NGN',
+        filterGroup: 'ALL',
+        incomes: [
+          { id: 'inc-1', name: 'Primary Monthly Salary', amount: 380000 },
+          { id: 'inc-2', name: 'Weekend Design / Side Hustle', amount: 70000 }
+        ],
+        envelopes: [
+          { id: 'env-1', name: 'Rent & House Savings', emoji: '🏠', group: 'Needs', allocated: 100000 },
+          { id: 'env-2', name: 'Foodstuffs & Groceries', emoji: '🍲', group: 'Needs', allocated: 75000 },
+          { id: 'env-3', name: 'Fuel, Danfo & Bolt', emoji: '⛽', group: 'Needs', allocated: 45000 },
+          { id: 'env-4', name: 'NEPA Light, Generator & Data', emoji: '⚡', group: 'Needs', allocated: 30000 },
+          { id: 'env-5', name: 'Black Tax & Family Support', emoji: '🤝', group: 'Wants', allocated: 35000 },
+          { id: 'env-6', name: 'Flex, Shawarma & Owambe', emoji: '🎉', group: 'Wants', allocated: 35000 },
+          { id: 'env-7', name: 'Emergency & Japa Treasury', emoji: '🛡️', group: 'Savings', allocated: 90000 },
+          { id: 'env-8', name: 'Dollar / Cowrywise Index', emoji: '📈', group: 'Savings', allocated: 40000 }
+        ],
+        transactions: [
+          { id: 'tx-1', envelopeId: 'env-2', amount: 32500, note: 'Mile 12 / Supermarket bulk foodstuffs', date: 'Nov 03' },
+          { id: 'tx-2', envelopeId: 'env-3', amount: 18000, note: 'Full tank fuel & Bolt to VI', date: 'Nov 07' },
+          { id: 'tx-3', envelopeId: 'env-4', amount: 15000, note: 'Prepaid meter token + 40GB MTN data', date: 'Nov 10' },
+          { id: 'tx-4', envelopeId: 'env-5', amount: 20000, note: 'Sent allowance home to Momsi', date: 'Nov 14' },
+          { id: 'tx-5', envelopeId: 'env-6', amount: 29500, note: 'Friday night hangout & suya', date: 'Nov 19' }
+        ]
+      };
+    }
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.envelopes) && Array.isArray(parsed.incomes)) {
+            return parsed;
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load state from localStorage:', e);
+      }
+      return getSampleData();
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.error('Failed to save state:', e);
+      }
+    }
+
+    // ================= FORMATTING HELPERS =================
+
+    function formatMoney(ngnAmount, showDecimals = false) {
+      const curr = CURRENCIES[state.currency] || CURRENCIES.NGN;
+      const converted = ngnAmount * curr.rate;
+      const absVal = Math.abs(converted);
+      const formatted = absVal.toLocaleString('en-US', {
+        minimumFractionDigits: curr.code === 'NGN' && !showDecimals ? 0 : (curr.code !== 'NGN' ? 2 : 0),
+        maximumFractionDigits: curr.code === 'NGN' ? 0 : 2
+      });
+      return `${ngnAmount < 0 ? '-' : ''}${curr.symbol}${formatted}`;
+    }
+
+    function toDisplayInputVal(ngnAmount) {
+      const curr = CURRENCIES[state.currency] || CURRENCIES.NGN;
+      const val = ngnAmount * curr.rate;
+      return curr.code === 'NGN' ? Math.round(val) : Number(val.toFixed(2));
+    }
+
+    function fromDisplayInputVal(displayAmount) {
+      const curr = CURRENCIES[state.currency] || CURRENCIES.NGN;
+      return Math.round(displayAmount / curr.rate);
+    }
+
+    // ================= CORE CALCULATIONS =================
+
+    function getTotals() {
+      const totalIncome = state.incomes.reduce((sum, inc) => sum + Number(inc.amount || 0), 0);
+      const totalAllocated = state.envelopes.reduce((sum, env) => sum + Number(env.allocated || 0), 0);
+      const leftToAssign = totalIncome - totalAllocated;
+
+      // Map spent per envelope
+      const spentByEnv = {};
+      state.envelopes.forEach(e => spentByEnv[e.id] = 0);
+      state.transactions.forEach(tx => {
+        if (spentByEnv[tx.envelopeId] !== undefined) {
+          spentByEnv[tx.envelopeId] += Number(tx.amount || 0);
+        }
+      });
+
+      const totalSpent = Object.values(spentByEnv).reduce((a, b) => a + b, 0);
+
+      // Group allocations
+      const groupTotals = { Needs: 0, Wants: 0, Savings: 0 };
+      state.envelopes.forEach(e => {
+        if (groupTotals[e.group] !== undefined) {
+          groupTotals[e.group] += Number(e.allocated || 0);
+        }
+      });
+
+      return { totalIncome, totalAllocated, leftToAssign, totalSpent, spentByEnv, groupTotals };
+    }
+
+    // ================= RENDER PIPELINE =================
+
+    function renderAll() {
+      const totals = getTotals();
+      updateCurrencyUI();
+      renderHeroBar(totals);
+      renderEnvelopes(totals);
+      renderExpenseDropdown();
+      renderAnalytics(totals);
+      renderTransactions();
+      renderIncomeModalList();
+      saveState();
+    }
+
+    function updateCurrencyUI() {
+      const curr = CURRENCIES[state.currency];
+      document.getElementById('currency-flag').textContent = curr.flag;
+      document.getElementById('currency-code').textContent = `${curr.code} (${curr.symbol})`;
+      document.querySelectorAll('.currency-symbol').forEach(el => {
+        el.textContent = curr.symbol;
+      });
+      document.getElementById('month-selector').value = state.month;
+    }
+
+    function renderHeroBar(totals) {
+      document.getElementById('hero-total-income').textContent = formatMoney(totals.totalIncome);
+      document.getElementById('hero-total-allocated').textContent = formatMoney(totals.totalAllocated);
+      document.getElementById('hero-total-spent').textContent = formatMoney(totals.totalSpent);
+
+      const badge = document.getElementById('zbb-badge');
+      const icon = document.getElementById('zbb-icon');
+      const amountEl = document.getElementById('zbb-amount');
+      const subtext = document.getElementById('zbb-subtext');
+      const sweepBtn = document.getElementById('sweep-btn');
+
+      // Reset classes
+      badge.className = 'flex items-center gap-2.5 px-4 py-2 rounded-xl border transition-all duration-300';
+
+      if (Math.abs(totals.leftToAssign) < 1) {
+        // ZERO-BASED BALANCED STATE
+        badge.classList.add('bg-emerald-500/20', 'border-emerald-400', 'text-emerald-200');
+        icon.textContent = '🛡️';
+        amountEl.textContent = `${formatMoney(0)} Left — Sapa Crushed!`;
+        subtext.textContent = 'Every single Naira has a clear job.';
+        sweepBtn.classList.add('hidden');
+        sweepBtn.classList.remove('inline-flex');
+      } else if (totals.leftToAssign > 0) {
+        // UNALLOCATED CASH REMAINING
+        badge.classList.add('bg-amber-500/20', 'border-amber-400/70', 'text-amber-200');
+        icon.textContent = '⚡';
+        amountEl.textContent = `${formatMoney(totals.leftToAssign)} Left to Assign`;
+        subtext.textContent = 'Idle money attracts Sapa — assign it to an envelope!';
+        sweepBtn.classList.remove('hidden');
+        sweepBtn.classList.add('inline-flex');
+      } else {
+        // OVER-ALLOCATED WARNING
+        badge.classList.add('bg-rose-500/25', 'border-rose-400', 'text-rose-200');
+        icon.textContent = '🚨';
+        amountEl.textContent = `Over-allocated by ${formatMoney(Math.abs(totals.leftToAssign))}`;
+        subtext.textContent = 'Cut back an envelope before Sapa strikes!';
+        sweepBtn.classList.add('hidden');
+        sweepBtn.classList.remove('inline-flex');
+      }
+    }
+
+    function renderEnvelopes(totals) {
+      const container = document.getElementById('envelopes-container');
+      const groups = [
+        { key: 'Needs', title: 'Essential Needs', subtitle: 'Non-negotiable survival & bills', badgeClass: 'bg-forest-900 text-white' },
+        { key: 'Wants', title: 'Lifestyle, Flex & Black Tax', subtitle: 'Guilt-free enjoyment & family obligations', badgeClass: 'bg-gold-500 text-forest-950' },
+        { key: 'Savings', title: 'Savings, Investments & Japa', subtitle: 'Future-proofing & wealth building', badgeClass: 'bg-emerald-600 text-white' }
+      ];
+
+      const curr = CURRENCIES[state.currency];
+      const stepDisplay = curr.step;
+      const stepNgn = fromDisplayInputVal(stepDisplay);
+
+      let html = '';
+
+      groups.forEach(grp => {
+        if (state.filterGroup !== 'ALL' && state.filterGroup !== grp.key) return;
+
+        const grpEnvelopes = state.envelopes.filter(e => e.group === grp.key);
+        const grpAllocated = grpEnvelopes.reduce((s, e) => s + Number(e.allocated), 0);
+        const grpSpent = grpEnvelopes.reduce((s, e) => s + (totals.spentByEnv[e.id] || 0), 0);
+
+        html += `
+          <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden print-shadow-none">
+            <!-- Group Header -->
+            <div class="px-5 py-3.5 bg-slate-50/90 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wide ${grp.badgeClass}">
+                  ${grp.key}
+                </span>
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">${grp.title}</h3>
+                </div>
+              </div>
+              <div class="text-xs font-mono text-slate-600 tabular-nums">
+                <span class="font-bold text-slate-900">${formatMoney(grpAllocated)}</span> budgeted
+                <span class="mx-1 text-slate-300">|</span>
+                <span class="text-slate-500">${formatMoney(grpAllocated - grpSpent)} left</span>
+              </div>
+            </div>
+
+            <!-- Envelope Items -->
+            <div class="divide-y divide-slate-100">
+        `;
+
+        if (grpEnvelopes.length === 0) {
+          html += `
+            <div class="p-6 text-center text-xs text-slate-400">
+              No envelopes in ${grp.key}. Click <button onclick="openModal('new-envelope-modal')" class="text-emerald-700 font-bold underline">+ New Envelope</button> to add one.
+            </div>
+          `;
+        } else {
+          grpEnvelopes.forEach(env => {
+            const spent = totals.spentByEnv[env.id] || 0;
+            const remaining = env.allocated - spent;
+            const pctUsed = env.allocated > 0 ? Math.min(100, Math.round((spent / env.allocated) * 100)) : (spent > 0 ? 100 : 0);
+            const isOverspent = remaining < 0;
+            const isWarning = !isOverspent && pctUsed >= 80;
+
+            let barColor = 'bg-emerald-500';
+            let statusPill = `<span class="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60">${formatMoney(remaining)} left</span>`;
+
+            if (isOverspent) {
+              barColor = 'bg-rose-500';
+              statusPill = `
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[11px] font-mono font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
+                    Overspent ${formatMoney(Math.abs(remaining))}
+                  </span>
+                  <button onclick="openCoverModal('${env.id}')" class="no-print text-[10px] font-bold bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 rounded-md shadow-xs transition">
+                    Cover
+                  </button>
+                </div>
+              `;
+            } else if (isWarning) {
+              barColor = 'bg-amber-500';
+              statusPill = `<span class="text-[11px] font-mono font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">${formatMoney(remaining)} left (${pctUsed}%)</span>`;
+            }
+
+            html += `
+              <div class="p-4 sm:px-5 envelope-card bg-white hover:bg-slate-50/40">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2.5">
+                  
+                  <!-- Left: Icon & Name -->
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200/70 flex items-center justify-center text-xl shrink-0">
+                      ${env.emoji}
+                    </div>
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2">
+                        <h4 class="font-bold text-sm text-slate-900 truncate">${escapeHtml(env.name)}</h4>
+                        <button onclick="deleteEnvelope('${env.id}')" title="Delete Envelope" class="no-print text-slate-300 hover:text-rose-500 transition">
+                          <i class="ph ph-trash text-xs"></i>
+                        </button>
+                      </div>
+                      <div class="text-[11px] text-slate-500 font-mono tabular-nums">
+                        Spent: <span class="font-semibold text-slate-700">${formatMoney(spent)}</span> of ${formatMoney(env.allocated)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Right: Allocation Stepper & Direct Input -->
+                  <div class="flex items-center justify-between sm:justify-end gap-2 no-print">
+                    <div class="flex items-center bg-slate-100 rounded-xl p-1 border border-slate-200/80">
+                      <button onclick="adjustEnvelope('${env.id}', -${stepNgn})" title="Decrease by ${curr.symbol}${stepDisplay.toLocaleString()}"
+                        class="w-7 h-7 rounded-lg bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-600 font-bold text-xs flex items-center justify-center shadow-2xs transition">
+                        −
+                      </button>
+                      <div class="relative flex items-center px-1.5">
+                        <span class="text-xs font-mono font-bold text-slate-400 mr-0.5">${curr.symbol}</span>
+                        <input type="number" min="0" step="any"
+                          value="${toDisplayInputVal(env.allocated)}"
+                          onchange="setEnvelopeAmount('${env.id}', this.value)"
+                          aria-label="Allocated amount for ${escapeHtml(env.name)}"
+                          class="w-20 bg-transparent text-right font-mono text-xs font-bold text-slate-900 focus:outline-none focus:bg-white focus:ring-1 focus:ring-emerald-500 rounded px-1 py-0.5 tabular-nums" />
+                      </div>
+                      <button onclick="adjustEnvelope('${env.id}', ${stepNgn})" title="Increase by ${curr.symbol}${stepDisplay.toLocaleString()}"
+                        class="w-7 h-7 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold text-xs flex items-center justify-center shadow-2xs transition">
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Progress Bar & Remaining Status -->
+                <div class="flex items-center gap-3">
+                  <div class="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200/50">
+                    <div class="h-full ${barColor} progress-fill rounded-full" style="width: ${pctUsed}%"></div>
+                  </div>
+                  <div class="shrink-0">
+                    ${statusPill}
+                  </div>
+                </div>
+              </div>
+            `;
+          });
+        }
+
+        html += `</div></div>`;
+      });
+
+      container.innerHTML = html;
+    }
+
+    function renderExpenseDropdown() {
+      const select = document.getElementById('expense-envelope-select');
+      const txFilter = document.getElementById('tx-filter-select');
+      const currentVal = select.value;
+      const currentFilter = txFilter.value;
+
+      let opts = '';
+      state.envelopes.forEach(env => {
+        opts += `<option value="${env.id}">${env.emoji} ${escapeHtml(env.name)}</option>`;
+      });
+
+      select.innerHTML = opts || '<option value="">Create an envelope first</option>';
+      if (currentVal && state.envelopes.some(e => e.id === currentVal)) {
+        select.value = currentVal;
+      }
+
+      txFilter.innerHTML = `<option value="ALL">All Envelopes</option>` + opts;
+      if (currentFilter) {
+        txFilter.value = currentFilter;
+      }
+    }
+
+    function renderAnalytics(totals) {
+      const base = totals.totalAllocated > 0 ? totals.totalAllocated : 1;
+      const needsPct = totals.totalAllocated > 0 ? Math.round((totals.groupTotals.Needs / base) * 100) : 0;
+      const wantsPct = totals.totalAllocated > 0 ? Math.round((totals.groupTotals.Wants / base) * 100) : 0;
+      const savingsPct = totals.totalAllocated > 0 ? Math.max(0, 100 - needsPct - wantsPct) : 0;
+
+      document.getElementById('stat-needs-pct').textContent = `${needsPct}%`;
+      document.getElementById('stat-needs-amt').textContent = formatMoney(totals.groupTotals.Needs);
+
+      document.getElementById('stat-wants-pct').textContent = `${wantsPct}%`;
+      document.getElementById('stat-wants-amt').textContent = formatMoney(totals.groupTotals.Wants);
+
+      document.getElementById('stat-savings-pct').textContent = `${savingsPct}%`;
+      document.getElementById('stat-savings-amt').textContent = formatMoney(totals.groupTotals.Savings);
+      document.getElementById('donut-center-pct').textContent = `${savingsPct}%`;
+
+      // SVG Donut geometry (r = 46 => circumference = 2 * PI * 46 ≈ 289.03)
+      const C = 289.03;
+      const needsLen = (needsPct / 100) * C;
+      const wantsLen = (wantsPct / 100) * C;
+      const savingsLen = (savingsPct / 100) * C;
+
+      const donutNeeds = document.getElementById('donut-needs');
+      const donutWants = document.getElementById('donut-wants');
+      const donutSavings = document.getElementById('donut-savings');
+
+      donutNeeds.setAttribute('stroke-dasharray', `${needsLen} ${C}`);
+      donutNeeds.setAttribute('stroke-dashoffset', '0');
+
+      donutWants.setAttribute('stroke-dasharray', `${wantsLen} ${C}`);
+      donutWants.setAttribute('stroke-dashoffset', `${-needsLen}`);
+
+      donutSavings.setAttribute('stroke-dasharray', `${savingsLen} ${C}`);
+      donutSavings.setAttribute('stroke-dashoffset', `${-(needsLen + wantsLen)}`);
+
+      // Calculate Sapa Immunity Score (0 - 100)
+      let score = 50;
+      if (totals.totalIncome > 0) {
+        // +25 pts for zero-based balance
+        if (Math.abs(totals.leftToAssign) < 1) score += 25;
+        else if (totals.leftToAssign > 0) score += 10;
+        else score -= 25; // penalty for over-allocating
+
+        // +25 pts based on savings rate (target 20%+)
+        score += Math.min(25, Math.round((savingsPct / 20) * 25));
+
+        // Penalty for overspent envelopes
+        const overspentCount = state.envelopes.filter(e => (e.allocated - (totals.spentByEnv[e.id] || 0)) < 0).length;
+        score -= overspentCount * 12;
+      } else {
+        score = 0;
+      }
+      score = Math.max(0, Math.min(100, score));
+
+      const scoreBadge = document.getElementById('sapa-score-badge');
+      const statusLabel = document.getElementById('sapa-status-label');
+      const meterBar = document.getElementById('sapa-meter-bar');
+      const advice = document.getElementById('sapa-advice');
+
+      scoreBadge.textContent = `Score: ${score}/100`;
+      meterBar.style.width = `${score}%`;
+
+      if (score >= 80) {
+        scoreBadge.className = 'px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-800';
+        statusLabel.textContent = 'Fortified 🛡️';
+        statusLabel.className = 'font-bold text-emerald-700';
+        meterBar.className = 'h-full bg-gradient-to-r from-emerald-500 to-forest-800 progress-fill rounded-full';
+        advice.textContent = 'Strong savings rate and zero unallocated cash. Sapa cannot touch you this month.';
+      } else if (score >= 50) {
+        scoreBadge.className = 'px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100 text-amber-800';
+        statusLabel.textContent = 'Moderate Defense ⚠️';
+        statusLabel.className = 'font-bold text-amber-700';
+        meterBar.className = 'h-full bg-amber-500 progress-fill rounded-full';
+        advice.textContent = 'Assign every remaining Naira and aim for at least 20% in Savings & Japa envelopes.';
+      } else {
+        scoreBadge.className = 'px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-100 text-rose-800';
+        statusLabel.textContent = 'High Sapa Risk 🚨';
+        statusLabel.className = 'font-bold text-rose-700';
+        meterBar.className = 'h-full bg-rose-500 progress-fill rounded-full';
+        advice.textContent = 'Warning: Over-allocated budget or overspent envelopes detected. Trim Wants to restore balance.';
+      }
+    }
+
+    function renderTransactions() {
+      const list = document.getElementById('transactions-list');
+      const filterId = document.getElementById('tx-filter-select').value;
+      const envMap = {};
+      state.envelopes.forEach(e => envMap[e.id] = e);
+
+      const filtered = state.transactions.filter(tx => filterId === 'ALL' || tx.envelopeId === filterId);
+      document.getElementById('tx-count-label').textContent = `${filtered.length} logged expense${filtered.length === 1 ? '' : 's'}`;
+
+      if (filtered.length === 0) {
+        list.innerHTML = `
+          <div class="py-8 text-center text-xs text-slate-400">
+            No transactions logged yet. Use the form above whenever you spend money!
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = filtered.slice().reverse().map(tx => {
+        const env = envMap[tx.envelopeId] || { emoji: '💸', name: 'Deleted Envelope' };
+        return `
+          <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/60 transition">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-base shrink-0">${env.emoji}</span>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(tx.note)}</div>
+                <div class="text-[10px] text-slate-500">${escapeHtml(env.name)} • ${tx.date}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-mono text-xs font-bold text-rose-600 tabular-nums">-${formatMoney(tx.amount)}</span>
+              <button onclick="deleteTransaction('${tx.id}')" title="Undo Expense" class="no-print text-slate-300 hover:text-rose-600 p-1">
+                <i class="ph ph-x-circle text-sm"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderIncomeModalList() {
+      const container = document.getElementById('income-streams-list');
+      if (state.incomes.length === 0) {
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-3">No income streams added yet.</p>`;
+        return;
+      }
+      container.innerHTML = state.incomes.map(inc => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <span class="text-xs font-bold text-slate-800 truncate">${escapeHtml(inc.name)}</span>
+          <div class="flex items-center gap-2">
+            <input type="number" min="0" step="any"
+              value="${toDisplayInputVal(inc.amount)}"
+              onchange="updateIncomeAmount('${inc.id}', this.value)"
+              class="w-28 text-right font-mono text-xs font-bold bg-white border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <button onclick="deleteIncomeStream('${inc.id}')" class="text-slate-400 hover:text-rose-600 p-1">
+              <i class="ph ph-trash text-sm"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // ================= USER INTERACTIONS & ACTIONS =================
+
+    function toggleCurrency() {
+      const idx = CURRENCY_ORDER.indexOf(state.currency);
+      state.currency = CURRENCY_ORDER[(idx + 1) % CURRENCY_ORDER.length];
+      renderAll();
+      showToast(`Switched display currency to ${CURRENCIES[state.currency].code} (${CURRENCIES[state.currency].symbol})`);
+    }
+
+    function changeMonth(val) {
+      state.month = val;
+      saveState();
+      showToast(`Viewing budget for ${val}`);
+    }
+
+    function setFilterGroup(group) {
+      state.filterGroup = group;
+      document.querySelectorAll('.filter-pill').forEach(btn => {
+        btn.className = 'filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 transition';
+      });
+      const active = document.getElementById(`filter-${group}`);
+      if (active) {
+        active.className = 'filter-pill px-3.5 py-1.5 rounded-xl text-xs font-bold bg-forest-900 text-white shadow-sm transition';
+      }
+      renderEnvelopes(getTotals());
+    }
+
+    function adjustEnvelope(id, deltaNgn) {
+      const env = state.envelopes.find(e => e.id === id);
+      if (!env) return;
+      env.allocated = Math.max(0, Math.round(env.allocated + deltaNgn));
+      renderAll();
+    }
+
+    function setEnvelopeAmount(id, displayVal) {
+      const env = state.envelopes.find(e => e.id === id);
+      if (!env) return;
+      const parsed = parseFloat(displayVal);
+      env.allocated = isNaN(parsed) || parsed < 0 ? 0 : fromDisplayInputVal(parsed);
+      renderAll();
+    }
+
+    function sweepRemainder() {
+      const totals = getTotals();
+      if (totals.leftToAssign <= 0) return;
+
+      // Find first Savings envelope, or create one if none exists
+      let target = state.envelopes.find(e => e.group === 'Savings');
+      if (!target) {
+        target = {
+          id: 'env-' + Date.now(),
+          name: 'Sapa Shield Savings',
+          emoji: '🛡️',
+          group: 'Savings',
+          allocated: 0
+        };
+        state.envelopes.push(target);
+      }
+      const swept = totals.leftToAssign;
+      target.allocated += swept;
+      renderAll();
+      showToast(`Swept ${formatMoney(swept)} into "${target.name}"! Sapa Crushed!`);
+    }
+
+    function handleCreateEnvelope(e) {
+      e.preventDefault();
+      const emoji = document.getElementById('env-emoji').value.trim() || '💼';
+      const name = document.getElementById('env-name').value.trim();
+      const group = document.getElementById('env-group').value;
+      const rawAmt = parseFloat(document.getElementById('env-allocated').value) || 0;
+      const allocated = fromDisplayInputVal(rawAmt);
+
+      if (!name) return;
+
+      state.envelopes.push({
+        id: 'env-' + Date.now(),
+        name,
+        emoji,
+        group,
+        allocated
+      });
+
+      document.getElementById('env-name').value = '';
+      document.getElementById('env-allocated').value = '';
+      closeModal('new-envelope-modal');
+      renderAll();
+      showToast(`Created "${name}" envelope`);
+    }
+
+    function deleteEnvelope(id) {
+      const env = state.envelopes.find(e => e.id === id);
+      state.envelopes = state.envelopes.filter(e => e.id !== id);
+      state.transactions = state.transactions.filter(tx => tx.envelopeId !== id);
+      renderAll();
+      if (env) showToast(`Removed "${env.name}" envelope`);
+    }
+
+    function handleAddExpense(e) {
+      e.preventDefault();
+      const envelopeId = document.getElementById('expense-envelope-select').value;
+      const rawAmt = parseFloat(document.getElementById('expense-amount').value);
+      const note = document.getElementById('expense-note').value.trim();
+
+      if (!envelopeId || isNaN(rawAmt) || rawAmt <= 0 || !note) return;
+
+      const amountNgn = fromDisplayInputVal(rawAmt);
+      const today = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+
+      state.transactions.push({
+        id: 'tx-' + Date.now(),
+        envelopeId,
+        amount: amountNgn,
+        note,
+        date: today
+      });
+
+      document.getElementById('expense-amount').value = '';
+      document.getElementById('expense-note').value = '';
+      renderAll();
+
+      const env = state.envelopes.find(x => x.id === envelopeId);
+      showToast(`Logged ${formatMoney(amountNgn)} under ${env ? env.name : 'Envelope'}`);
+    }
+
+    function deleteTransaction(id) {
+      state.transactions = state.transactions.filter(tx => tx.id !== id);
+      renderAll();
+      showToast('Transaction removed & funds restored to envelope');
+    }
+
+    // Cover Overspending Logic
+    function openCoverModal(targetId) {
+      const totals = getTotals();
+      const targetEnv = state.envelopes.find(e => e.id === targetId);
+      if (!targetEnv) return;
+
+      const deficit = (totals.spentByEnv[targetId] || 0) - targetEnv.allocated;
+      if (deficit <= 0) return;
+
+      const donors = state.envelopes.filter(e => e.id !== targetId && (e.allocated - (totals.spentByEnv[e.id] || 0)) > 0);
+      if (donors.length === 0) {
+        showToast('No envelopes with surplus funds available to cover this deficit.', 'error');
+        return;
+      }
+
+      document.getElementById('cover-target-id').value = targetId;
+      document.getElementById('cover-target-name').textContent = `${targetEnv.emoji} ${targetEnv.name}`;
+      document.getElementById('cover-deficit-amount').textContent = formatMoney(deficit);
+      document.getElementById('cover-amount').value = toDisplayInputVal(deficit);
+
+      const select = document.getElementById('cover-source-select');
+      select.innerHTML = donors.map(d => {
+        const avail = d.allocated - (totals.spentByEnv[d.id] || 0);
+        return `<option value="${d.id}">${d.emoji} ${escapeHtml(d.name)} (${formatMoney(avail)} available)</option>`;
+      }).join('');
+
+      openModal('cover-modal');
+    }
+
+    function handleCoverOverspending(e) {
+      e.preventDefault();
+      const targetId = document.getElementById('cover-target-id').value;
+      const sourceId = document.getElementById('cover-source-select').value;
+      const rawAmt = parseFloat(document.getElementById('cover-amount').value);
+
+      if (!targetId || !sourceId || isNaN(rawAmt) || rawAmt <= 0) return;
+
+      const transferNgn = fromDisplayInputVal(rawAmt);
+      const sourceEnv = state.envelopes.find(x => x.id === sourceId);
+      const targetEnv = state.envelopes.find(x => x.id === targetId);
+
+      if (!sourceEnv || !targetEnv) return;
+
+      const actualMove = Math.min(sourceEnv.allocated, transferNgn);
+      sourceEnv.allocated -= actualMove;
+      targetEnv.allocated += actualMove;
+
+      closeModal('cover-modal');
+      renderAll();
+      showToast(`Moved ${formatMoney(actualMove)} from ${sourceEnv.name} to ${targetEnv.name}`);
+    }
+
+    // Income Stream Management
+    function addIncomeStream(e) {
+      e.preventDefault();
+      const name = document.getElementById('new-income-name').value.trim();
+      const rawAmt = parseFloat(document.getElementById('new-income-amount').value);
+      if (!name || isNaN(rawAmt) || rawAmt < 0) return;
+
+      state.incomes.push({
+        id: 'inc-' + Date.now(),
+        name,
+        amount: fromDisplayInputVal(rawAmt)
+      });
+
+      document.getElementById('new-income-name').value = '';
+      document.getElementById('new-income-amount').value = '';
+      renderAll();
+      showToast(`Added income stream: ${name}`);
+    }
+
+    function updateIncomeAmount(id, displayVal) {
+      const inc = state.incomes.find(i => i.id === id);
+      if (!inc) return;
+      const parsed = parseFloat(displayVal);
+      inc.amount = isNaN(parsed) || parsed < 0 ? 0 : fromDisplayInputVal(parsed);
+      renderAll();
+    }
+
+    function deleteIncomeStream(id) {
+      state.incomes = state.incomes.filter(i => i.id !== id);
+      renderAll();
+    }
+
+    // Sample & Reset
+    function loadSampleBudget() {
+      const curr = state.currency;
+      state = getSampleData();
+      state.currency = curr;
+      renderAll();
+      showToast('Loaded realistic Nigerian sample budget (₦450,000)');
+    }
+
+    function confirmClearBudget() {
+      openModal('confirm-clear-modal');
+    }
+
+    function executeClearBudget() {
+      state.envelopes.forEach(e => e.allocated = 0);
+      state.transactions = [];
+      closeModal('confirm-clear-modal');
+      renderAll();
+      showToast('All allocations & transactions cleared. Ready for a fresh plan!');
+    }
+
+    // CSV Export
+    function exportCSV() {
+      const totals = getTotals();
+      const rows = [
+        ['SapaCrusher Zero-Based Budget Report', state.month],
+        ['Total Monthly Income (NGN)', totals.totalIncome],
+        ['Total Allocated (NGN)', totals.totalAllocated],
+        ['Total Spent (NGN)', totals.totalSpent],
+        ['Left to Assign (NGN)', totals.leftToAssign],
+        [],
+        ['Envelope Name', 'Category Group', 'Allocated (NGN)', 'Spent (NGN)', 'Remaining (NGN)']
+      ];
+
+      state.envelopes.forEach(env => {
+        const spent = totals.spentByEnv[env.id] || 0;
+        rows.push([
+          `"${env.name.replace(/"/g, '""')}"`,
+          env.group,
+          env.allocated,
+          spent,
+          env.allocated - spent
+        ]);
+      });
+
+      const csvContent = 'data:text/csv;charset=utf-8,' + rows.map(r => r.join(',')).join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `SapaCrusher_${state.month.replace(/\s+/g, '_')}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('Budget CSV exported!');
+    }
+
+    // ================= MODAL & TOAST UTILITIES =================
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.classList.remove('hidden');
+        el.classList.add('flex');
+      }
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      }
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bg = type === 'error' ? 'bg-rose-900 border-rose-700' : 'bg-forest-900 border-emerald-600/60';
+      const icon = type === 'error' ? 'ph-warning-circle text-rose-300' : 'ph-check-circle text-emerald-400';
+
+      toast.className = `pointer-events-auto flex items-center gap-2.5 ${bg} text-white border px-4 py-3 rounded-xl shadow-xl text-xs font-semibold transition-all duration-300 transform translate-y-2 opacity-0`;
+      toast.innerHTML = `<i class="ph-fill ${icon} text-base shrink-0"></i><span>${escapeHtml(message)}</span>`;
+
+      container.appendChild(toast);
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Close modals on backdrop click
+    window.addEventListener('click', (e) => {
+      ['income-modal', 'new-envelope-modal', 'cover-modal', 'confirm-clear-modal'].forEach(id => {
+        const modal = document.getElementById(id);
+        if (e.target === modal) closeModal(id);
+      });
+    });
+
+    // Initial boot
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+    });
+  </script>
+</body>
+</html>
